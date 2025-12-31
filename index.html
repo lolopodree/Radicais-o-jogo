@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Edilson: Memórias Reais</title>
+    <style>
+        :root { --accent: #2ecc71; --danger: #ff4757; --ui-bg: rgba(0, 0, 0, 0.85); }
+        body { margin: 0; overflow: hidden; background: #020617; font-family: 'Segoe UI', sans-serif; user-select: none; touch-action: none; }
+        
+        /* HUD Superior Minimalista */
+        #hud { position: absolute; top: 10px; left: 10px; z-index: 10; pointer-events: none; width: 190px; }
+        .panel { background: var(--ui-bg); border-left: 4px solid var(--accent); padding: 8px; border-radius: 4px; color: white; margin-bottom: 5px; backdrop-filter: blur(8px); box-shadow: 0 4px 15px rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.1); }
+        .panel h2 { margin: 0; font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--accent); }
+        .panel p { margin: 3px 0 0; font-size: 13px; font-weight: bold; line-height: 1.2; }
+        
+        /* Easter Eggs Mini */
+        #easter-eggs { position: absolute; top: 10px; right: 10px; text-align: right; color: rgba(255,255,255,0.3); font-size: 10px; pointer-events: none; }
+        .found { color: #f1c40f !important; font-weight: bold; text-shadow: 0 0 8px #f1c40f; }
+
+        /* Legendas Dinâmicas */
+        #subtitles { position: absolute; bottom: 20%; width: 100%; text-align: center; color: white; font-size: 20px; font-weight: bold; text-shadow: 0 0 10px #000; z-index: 50; pointer-events: none; opacity: 0; transition: opacity 0.5s; }
+
+        /* Telas */
+        .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; color: white; background: radial-gradient(circle, #064e3b 0%, #020617 100%); text-align: center; }
+        .btn-play { background: var(--accent); color: #052e16; border: none; padding: 15px 40px; font-size: 20px; font-weight: bold; border-radius: 8px; cursor: pointer; text-transform: uppercase; margin-top: 20px; box-shadow: 0 0 20px var(--accent); transition: 0.2s; }
+        .btn-play:active { transform: scale(0.9); }
+        
+        /* Controles Mobile */
+        #controls { position: absolute; bottom: 20px; left: 20px; display: grid; grid-template-columns: repeat(3, 65px); gap: 10px; }
+        .key { width: 65px; height: 65px; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 24px; backdrop-filter: blur(5px); }
+        #fire-btn { position: absolute; bottom: 30px; right: 30px; width: 100px; height: 100px; background: var(--danger); border-radius: 50%; color: white; font-weight: bold; border: 4px solid #fff; display: none; z-index: 50; box-shadow: 0 0 30px rgba(255, 71, 87, 0.5); }
+
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+
+<div id="subtitles"></div>
+
+<div id="hud">
+    <div class="panel">
+        <h2 id="m-title">MISSÃO</h2>
+        <p id="m-desc">Toque para ouvir a música do menu.</p>
+    </div>
+    <div class="panel">
+        <h2 id="stats-title">PROGRESSO</h2>
+        <p id="stats-val">✨ 0/20 Essências<br>📚 0/7 Livros</p>
+    </div>
+</div>
+
+<div id="easter-eggs">
+    <div id="ee-Luan">Luan Fedor</div>
+    <div id="ee-Gozo">Gozo</div>
+    <div id="ee-Cabeludo">Cabeludo</div>
+    <div id="ee-Oxinto">Oxinto</div>
+    <div id="ee-Bode">Bode</div>
+    <div id="ee-Guijermo">Guijermo</div>
+    <div id="ee-Pernambuco">Pernambuco</div>
+</div>
+
+<div id="start-screen" class="overlay">
+    <h1 style="font-size: 50px; margin: 0; text-shadow: 0 0 20px var(--accent);">EDILSON</h1>
+    <p style="letter-spacing: 3px; opacity: 0.8;">MEMÓRIAS PERDIDAS</p>
+    <button class="btn-play" onclick="initGame()">INICIAR JORNADA</button>
+    <p id="audio-status" style="margin-top:20px; font-size:12px; color: #ffce00;">⚠ TOQUE EM QUALQUER LUGAR PARA ATIVAR O SOM</p>
+</div>
+
+<div id="death-screen" class="overlay" style="display:none; background: #450a0a;">
+    <h1 style="font-size: 40px;">VOCÊ FOI DERROTADO!</h1>
+    <p>O Bode de Bosta venceu desta vez...</p>
+    <button class="btn-play" onclick="location.reload()">RECOMEÇAR</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<div id="controls">
+    <div></div><div class="key" id="up">▲</div><div></div>
+    <div class="key" id="left">◀</div><div class="key" id="down">▼</div><div class="key" id="right">▶</div>
+</div>
+<button id="fire-btn">LANÇAR PEDRA 🪨</button>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+let state = { running: false, phase: 0, scoreB: 0, scoreL: 0 }; 
+const player = { x: 0, y: 0, size: 35, speed: 5 };
+const bode = { x: 0, y: 0, size: 65, speed: 2, hp: 5 };
+const world = { brilhos: [], livros: [], pedras: [] };
+const inputs = { up: false, down: false, left: false, right: false };
+
+// --- MOTOR DE ÁUDIO ---
+function playNote(freq, type, dur, vol) {
+    if(audioCtx.state === 'suspended') return;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + dur);
+}
+
+function musicLoop() {
+    if (state.phase === 0) { // MENU: Flauta Calma
+        const notes = [440, 523, 587, 659];
+        playNote(notes[Math.floor(Math.random()*notes.length)], 'sine', 1.5, 0.03);
+        setTimeout(musicLoop, 1500);
+    } else if (state.phase === 1) { // AVENTURA: Rítmica
+        const scale = [261, 329, 392, 440];
+        playNote(scale[Math.floor(Math.random()*scale.length)], 'triangle', 0.5, 0.04);
+        setTimeout(musicLoop, 400);
+    } else if (state.phase === 2) { // BODE: Tensão
+        playNote(70 + Math.random()*20, 'sawtooth', 0.2, 0.1);
+        setTimeout(musicLoop, 180);
+    }
+}
+
+// Ativa o som no primeiro toque
+window.addEventListener('click', () => { 
+    if(audioCtx.state === 'suspended') {
+        audioCtx.resume().then(() => {
+            document.getElementById('audio-status').innerText = "🔊 SOM ATIVADO";
+            musicLoop();
+        });
+    }
+}, {once: false});
+
+function showSubtitles(text) {
+    const el = document.getElementById('subtitles');
+    el.innerText = text;
+    el.style.opacity = 1;
+    setTimeout(() => el.style.opacity = 0, 3000);
+}
+
+function initGame() {
+    state.phase = 1;
+    document.getElementById('start-screen').style.display = 'none';
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    player.x = canvas.width/2; player.y = canvas.height/2;
+    
+    // Gerar Itens
+    for(let i=0; i<20; i++) world.brilhos.push({x: Math.random()*(canvas.width-50)+25, y: Math.random()*(canvas.height-50)+25});
+    const nomes = ["Luan", "Gozo", "Cabeludo", "Oxinto", "Bode", "Guijermo", "Pernambuco"];
+    nomes.forEach(n => world.livros.push({x: Math.random()*(canvas.width-50)+25, y: Math.random()*(canvas.height-50)+25, nome: n, id: "ee-"+n}));
+    
+    state.running = true;
+    showSubtitles("Você acordou... precisa recuperar memórias.");
+    loop();
+}
+
+// Controles
+const setup = (id) => {
+    const el = document.getElementById(id);
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); inputs[id] = true; });
+    el.addEventListener('touchend', () => inputs[id] = false);
+};
+['up', 'down', 'left', 'right'].forEach(setup);
+
+document.getElementById('fire-btn').onclick = () => {
+    world.pedras.push({x: player.x, y: player.y, vx: 10});
+    playNote(150, 'square', 0.1, 0.1);
+};
+
+function loop() {
+    if(!state.running) return;
+
+    if(inputs.up && player.y > 0) player.y -= player.speed;
+    if(inputs.down && player.y < canvas.height - 40) player.y += player.speed;
+    if(inputs.left && player.x > 0) player.x -= player.speed;
+    if(inputs.right && player.x < canvas.width - 40) player.x += player.speed;
+
+    // Fundo Gradiente
+    let grad = ctx.createRadialGradient(player.x, player.y, 5, player.x, player.y, 300);
+    grad.addColorStop(0, '#064e3b');
+    grad.addColorStop(1, '#020617');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Edilson Visual (Cabelo Preto + Brilho)
+    ctx.shadowBlur = 10; ctx.shadowColor = "black";
+    ctx.fillStyle = "#000"; ctx.fillRect(player.x - 5, player.y + 5, 40, 42); 
+    ctx.fillStyle = "#ffdbac"; ctx.fillRect(player.x + 5, player.y + 5, 20, 20);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "white"; ctx.font = "bold 10px Arial";
+    ctx.fillText("EDILSON", player.x - 5, player.y - 5);
+
+    // Brilhos (Essências)
+    ctx.font = "22px Arial";
+    world.brilhos.forEach((b, i) => {
+        ctx.fillText("✨", b.x, b.y);
+        if(Math.hypot(player.x - b.x, player.y - b.y) < 30) {
+            world.brilhos.splice(i, 1);
+            state.scoreB++;
+            playNote(1200, 'sine', 0.1, 0.05);
+        }
+    });
+
+    // Livros (Memórias)
+    world.livros.forEach((l, i) => {
+        ctx.fillText("📕", l.x, l.y);
+        if(Math.hypot(player.x - l.x, player.y - l.y) < 30) {
+            document.getElementById(l.id).className = "found";
+            showSubtitles("Memória recuperada: " + l.nome);
+            world.livros.splice(i, 1);
+            state.scoreL++;
+            playNote(500, 'sine', 0.3, 0.1);
+        }
+    });
+
+    // Evento do Mago e Bode
+    if(state.phase === 1) {
+        if(state.scoreL >= 7 && state.scoreB >= 20) {
+            document.getElementById('m-desc').innerText = "Vá ao centro! O Mago surgiu.";
+            ctx.font = "60px Arial"; ctx.fillText("🧙‍♂️", canvas.width/2 - 30, canvas.height/2 + 30);
+            if(Math.hypot(player.x - canvas.width/2, player.y - canvas.height/2) < 50) {
+                state.phase = 2;
+                bode.x = canvas.width + 100; bode.y = canvas.height/2;
+                document.getElementById('fire-btn').style.display = 'block';
+                document.getElementById('m-desc').innerText = "O BODE APARECEU! DESTRUA-O!";
+                document.getElementById('m-title').style.color = "var(--danger)";
+                showSubtitles("O BODE DE BOSTA CHEGOU!");
+            }
+        } else {
+            document.getElementById('m-desc').innerText = "Recupere os 7 Livros e 20 Essências.";
+        }
+    }
+
+    // Boss Bode
+    if(state.phase === 2) {
+        let angle = Math.atan2(player.y - bode.y, player.x - bode.x);
+        bode.x += Math.cos(angle) * bode.speed;
+        bode.y += Math.sin(angle) * bode.speed;
+        ctx.shadowBlur = 15; ctx.shadowColor = "red";
+        ctx.font = `${bode.size}px Arial`; ctx.fillText("🐐", bode.x - 30, bode.y + 30);
+        ctx.shadowBlur = 0;
+
+        if(Math.hypot(player.x - bode.x, player.y - bode.y) < bode.size/2) {
+            state.running = false;
+            document.getElementById('death-screen').style.display = 'flex';
+        }
+
+        world.pedras.forEach((p, i) => {
+            p.x += p.vx; ctx.fillText("🪨", p.x, p.y);
+            if(Math.hypot(p.x - bode.x, p.y - bode.y) < bode.size/2) {
+                world.pedras.splice(i, 1);
+                bode.hp--; bode.speed += 1.3; bode.size *= 1.4;
+                playNote(80, 'sawtooth', 0.3, 0.2);
+                if(bode.hp <= 0) { alert("VITÓRIA! O BODE FOI EXPULSO!"); location.reload(); }
+            }
+        });
+    }
+
+    document.getElementById('stats-val').innerHTML = `✨ ${state.scoreB}/20 Essências<br>📚 ${state.scoreL}/7 Livros ${state.phase == 2 ? '<br>❤️ Bode: '+bode.hp : ''}`;
+    requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
